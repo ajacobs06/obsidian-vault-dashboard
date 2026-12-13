@@ -78,10 +78,10 @@ Off until you turn it on. It uses [Open-Meteo](https://open-meteo.com), which ne
 
 Both are off by default and need the [Claude Code](https://claude.com/claude-code) program installed and signed in on the same computer. They use your own login, with no API key, and do nothing on mobile.
 
-- **Ask Claude**: a chat panel over the sphere. It starts `claude` in your vault folder with permission to read, search and edit notes. It is not given permission to run commands. Keep this in mind before turning it on: it can change your notes.
+- **Ask Claude**: a chat panel over the sphere. It starts `claude` in your vault folder in restricted mode: it can read, search and edit files in the vault, but not outside it, not in `.obsidian`, and it cannot run commands. Your Claude settings and MCP servers are not loaded. It needs a Claude Code version with `--restricted` (tested with 2.1.346). Keep this in mind before turning it on: it can change your notes.
 - **Claude usage**: bars for the 5-hour and 7-day plan limits, with a week graph. Claude Code reports these during every chat, so the bars update after each message. *Check now* makes one tiny call to get a fresh reading, which uses a few percent of your 5-hour allowance, so it is never automatic. Readings are stored on the device only.
 
-If `claude` is somewhere unusual, set its path in settings.
+If `claude` is somewhere unusual, set its path in settings. On Windows the native install is found automatically; an npm `claude.cmd` will not work.
 
 ## Privacy
 
@@ -92,7 +92,7 @@ If `claude` is somewhere unusual, set its path in settings.
 ## Known limits
 
 - It uses a few Obsidian internals (the command list and the file explorer reveal) that are not public API. If one is missing the button shows a notice instead of failing.
-- Very large vaults make the sphere's first layout slower, then it is cached until your links change.
+- In very large vaults, linked notes are grouped less tightly on the sphere. The layout does a fixed amount of work and is cached until your links change.
 - Nobody has run it on a phone yet. Reports welcome.
 
 ## Development

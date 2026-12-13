@@ -23,16 +23,34 @@ const DEFAULTS = {
 
 // ---------- text (pure) ----------
 
-function parseSection(md, heading) {
-  const lines = md.split(/\r?\n/), want = heading.trim().toLowerCase();
-  const level = (l) => (l.match(/^(#{1,6})\s/) || [])[1]?.length || 0;
-  const start = lines.findIndex((l) => level(l) && l.replace(/^#+\s+/, '').trim().toLowerCase() === want);
-  const out = [];
-  if (start < 0) return out;
-  for (const line of lines.slice(start + 1)) {
-    if (level(line) && level(line) <= level(lines[start])) break;
+// Heading level of each line, 0 for ordinary text and for "#" lines inside code fences.
+function headingLevels(lines) {
+  let fenced = false;
+  return lines.map((l) => {
+    if (/^\s*(```|~~~)/.test(l)) fenced = !fenced;
+    return fenced ? 0 : (l.match(/^(#{1,6})\s/) || [])[1]?.length || 0;
+  });
+}
+
+// The section under a heading of any level and case, up to the next heading of the same or higher level.
+function findSection(lines, heading) {
+  const level = headingLevels(lines), want = heading.trim().toLowerCase();
+  const start = lines.findIndex((l, i) => level[i] && l.replace(/^#+\s+/, '').trim().toLowerCase() === want);
+  if (start < 0) return null;
+  const end = level.findIndex((v, i) => i > start && v && v <= level[start]);
+  return { start, end: end < 0 ? lines.length : end };
+}
+
+// List items under the heading. Pass a Set as `done` to collect the ones already marked [x].
+function parseSection(md, heading, done) {
+  const lines = md.split(/\r?\n/), at = findSection(lines, heading), out = [];
+  if (!at) return out;
+  for (const line of lines.slice(at.start + 1, at.end)) {
     const m = line.match(/^\s*(?:\d+[.)]|[-*])\s+(.*\S)/);
-    if (m) out.push(m[1].replace(/^\[[ xX]\]\s+/, '').replace(/\*\*/g, ''));
+    if (!m) continue;
+    const text = m[1].replace(/^\[[ xX]\]\s+/, '').replace(/\*\*/g, '');
+    if (done && /^\[[xX]\]\s/.test(m[1])) done.add(text);
+    out.push(text);
   }
   return out;
 }
@@ -77,13 +95,18 @@ const fillTemplate = (tpl, date) => tpl.replace(/\{\{(date|title)\}\}/g, date);
 
 const touch = (md, date) => md.replace(/^updated:.*$/m, `updated: ${date}`);
 
+// Split on either line ending and join with the note's own, so Windows notes stay as they are.
+const eol = (md) => (md.includes('\r\n') ? '\r\n' : '\n');
+
 function addLine(md, line, date, heading = 'What happened') {
-  const lines = md.split('\n');
+  const lines = md.split(/\r?\n/);
   if (lines.includes(line)) return md;
-  const start = lines.findIndex((l) => l.trim() === '## ' + heading);
-  if (start < 0) return touch(`${md.replace(/\n*$/, '')}\n\n## ${heading}\n${line}\n`, date);
-  let end = lines.findIndex((l, i) => i > start && /^## /.test(l));
-  if (end < 0) end = lines.length;
+  const found = findSection(lines, heading);
+  if (!found) {
+    while (lines.length && !lines[lines.length - 1]) lines.pop();
+    return touch([...lines, '', `## ${heading}`, line, ''].join(eol(md)), date);
+  }
+  const { start, end } = found;
   const empty = lines.findIndex((l, i) => i > start && i < end && /^-\s*$/.test(l));
   if (empty >= 0) lines[empty] = line;
   else {
@@ -91,13 +114,13 @@ function addLine(md, line, date, heading = 'What happened') {
     while (at > start + 1 && !lines[at - 1].trim()) at--;
     lines.splice(at, 0, line);
   }
-  return touch(lines.join('\n'), date);
+  return touch(lines.join(eol(md)), date);
 }
 
 function removeLine(md, line, date) {
-  const lines = md.split('\n');
+  const lines = md.split(/\r?\n/);
   const kept = lines.filter((l) => l !== line);
-  return kept.length === lines.length ? md : touch(kept.join('\n'), date);
+  return kept.length === lines.length ? md : touch(kept.join(eol(md)), date);
 }
 
 // ---------- layout (pure) ----------
@@ -265,7 +288,7 @@ class DashboardView extends ItemView {
     } catch (e) { /* offline: keep the last reading */ }
   }
 
-  // Desktop only: runs the installed Claude Code CLI with the user's own login, in the vault folder. No Bash tool, so it can read and edit notes but not run commands.
+  // Desktop only: runs the installed Claude Code CLI with the user's own login, in the vault folder. Limits are in chatArgs.
   toggleChat() {
     if (this.chat) { this.chat.toggleClass('vd-hide', !this.chat.hasClass('vd-hide')); return; }
     const box = this.chat = this.mid.createDiv('vd-chat');
@@ -287,9 +310,7 @@ class DashboardView extends ItemView {
       const { spawn } = require('child_process');
       const bin = claudeBin(this.s.claudePath);
       if (!bin) { out.setText('Could not find the claude program.'); send.disabled = false; stop.hide(); return; }
-      const args = ['-p', q, '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--allowedTools', 'Read,Glob,Grep,Edit,Write'];
-      if (this.session) args.push('--resume', this.session);
-      const p = this.proc = spawn(bin, args, { cwd: this.app.vault.adapter.basePath, stdio: ['ignore', 'pipe', 'pipe'] });
+      const p = this.proc = spawn(bin, chatArgs(q, this.session, this.app.vault.configDir), { cwd: this.app.vault.adapter.basePath, stdio: ['ignore', 'pipe', 'pipe'] });
       let err = '';
       const handle = (line) => {
         const r = parseStream(line);
@@ -299,6 +320,7 @@ class DashboardView extends ItemView {
         if (r.done) { this.session = r.session; if (r.error) out.appendText('\n[' + r.error + ']'); }
         log.scrollTop = log.scrollHeight;
       };
+      p.stdout.setEncoding('utf8'); // a character can be split across two chunks
       p.stdout.on('data', (d) => { buf += d; const lines = buf.split('\n'); buf = lines.pop(); lines.forEach(handle); });
       p.stderr.on('data', (d) => { err += d; });
       const end = (msg) => { if (this.proc !== p) return; this.proc = null; if (buf) handle(buf); buf = ''; if (msg && !out.textContent) out.setText(msg); send.disabled = false; stop.hide(); };
@@ -358,10 +380,18 @@ class DashboardView extends ItemView {
     this.checking = true;
     new Notice('Checking Claude usage...');
     const p = require('child_process').spawn(bin, ['-p', 'hi', '--model', 'haiku', '--output-format', 'stream-json', '--verbose'], { cwd: this.app.vault.adapter.basePath, stdio: ['ignore', 'pipe', 'ignore'] });
-    let buf = '';
-    p.stdout.on('data', (d) => { buf += d; const lines = buf.split('\n'); buf = lines.pop(); for (const l of lines) { const r = parseStream(l); if (r && r.usage) this.setUsage(r.usage); } });
-    p.on('close', () => { this.checking = false; });
-    p.on('error', () => { this.checking = false; });
+    let buf = '', got = false, why = '';
+    p.stdout.setEncoding('utf8');
+    p.stdout.on('data', (d) => {
+      buf += d; const lines = buf.split('\n'); buf = lines.pop();
+      for (const l of lines) {
+        const r = parseStream(l);
+        if (r && r.usage) { got = true; this.setUsage(r.usage); }
+        if (r && r.error) why = r.error;
+      }
+    });
+    p.on('error', (e) => { why = e.message; this.checking = false; });
+    p.on('close', () => { this.checking = false; if (!got) new Notice(('Could not read Claude usage. ' + why).trim()); });
   }
 
   async onClose() {
@@ -372,7 +402,8 @@ class DashboardView extends ItemView {
 
   button(parent, text, label, onClick, icon) {
     const b = parent.createEl('button', { text, cls: 'vd-k', attr: { 'aria-label': label } });
-    if (icon) setIcon(b, icon);
+    if (icon) setIcon(b, icon); // this empties the button
+    if (icon && text) b.appendText(text);
     b.addEventListener('click', onClick);
     return b;
   }
@@ -433,7 +464,7 @@ class DashboardView extends ItemView {
     try {
       let file = vault.getAbstractFileByPath(path);
       if (!file) {
-        const tpl = this.s.logTemplate && vault.getAbstractFileByPath(this.s.logTemplate);
+        const tpl = this.s.logTemplate && vault.getAbstractFileByPath(this.app.metadataCache.getFirstLinkpathDest(this.s.logTemplate, '')?.path ?? this.s.logTemplate);
         const text = tpl ? await vault.cachedRead(tpl) : `# {{title}}\n\n## ${this.s.logHeading}\n- \n`;
         const dir = path.split('/').slice(0, -1).join('/');
         if (dir && !vault.getAbstractFileByPath(dir)) await vault.createFolder(dir);
@@ -488,7 +519,7 @@ class DashboardView extends ItemView {
     const stale = brief && brief.date !== today() ? ` (from ${brief.date})` : '';
 
     const todo = section(this.left, 'Today' + stale);
-    const items = parseSection(md, this.s.todoHeading);
+    const done = new Set(), items = parseSection(md, this.s.todoHeading, done);
     if (!brief) todo.createEl('p', { text: 'No note for today yet. Set where actions come from in the dashboard settings.' });
     else if (!items.length) todo.createEl('p', { text: 'Nothing to do.' });
     for (const item of items) {
@@ -496,8 +527,8 @@ class DashboardView extends ItemView {
       const label = todo.createEl('label');
       const box = label.createEl('input', { type: 'checkbox' });
       const state = ticked(line, now, then);
-      box.checked = state !== null;
-      box.disabled = state === 'earlier'; // already recorded on that day
+      box.checked = done.has(item) || state !== null;
+      box.disabled = done.has(item) || state === 'earlier'; // already done in the note, or recorded on that day
       label.createSpan({ text: item });
       box.addEventListener('change', () => {
         const change = box.checked ? addLine : removeLine;
@@ -910,9 +941,9 @@ class SettingsTab extends PluginSettingTab {
     if (Platform.isDesktopApp) {
       new Setting(el).setName('Claude Code (desktop only)').setHeading();
       el.createEl('p', { cls: 'setting-item-description', text: 'These need the Claude Code program installed and signed in on this computer. They run it from your vault folder and use your own login, with no API key. Neither works on mobile.' });
-      toggle(el, 'Ask Claude chat', 'Adds an Ask Claude button. Claude can read and edit notes in this vault but cannot run commands.', 'chat');
+      toggle(el, 'Ask Claude chat', 'Adds an Ask Claude button. Claude can read and edit files in this vault only, not the .obsidian folder, and cannot run commands. Needs an up to date Claude Code.', 'chat');
       toggle(el, 'Claude usage card', 'Shows plan usage bars and a week graph. They update after each chat, or when you press Check now (which uses a few percent of your allowance).', 'usage');
-      text(el, 'Path to claude (optional)', 'Only needed if it is not in ~/.local/bin, /opt/homebrew/bin or /usr/local/bin.', 'claudePath');
+      text(el, 'Path to claude (optional)', 'Only needed if it is not in ~/.local/bin (Windows too), /opt/homebrew/bin or /usr/local/bin.', 'claudePath');
     }
   }
 }
@@ -972,8 +1003,18 @@ function parseWeather(r) {
 }
 
 function claudeBin(custom) {
-  const home = process.env.HOME || '';
-  return [custom, home + '/.local/bin/claude', '/opt/homebrew/bin/claude', '/usr/local/bin/claude'].find((f) => f && require('fs').existsSync(f));
+  const home = require('os').homedir();
+  return [custom, home + '/.local/bin/claude', home + '/.local/bin/claude.exe', '/opt/homebrew/bin/claude', '/usr/local/bin/claude'].find((f) => f && require('fs').existsSync(f));
+}
+
+// --restricted: no command tools, no settings files, file tools stay in the vault. It also skips CLAUDE.md, hence the prompt.
+// The config folder (usually .obsidian) holds plugin code, so it is not editable. The message goes last, after "--", so it can start with "-".
+function chatArgs(q, session, configDir = '.obsidian') {
+  return ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
+    '--restricted', '--strict-mcp-config',
+    '--allowedTools', 'Read,Glob,Grep,Edit,Write', '--disallowedTools', `Edit(${configDir}/**)`,
+    '--append-system-prompt', 'If CLAUDE.md exists in this folder, read it and the files it points to before your first answer, and follow it.',
+    ...(session ? ['--resume', session] : []), '--', q];
 }
 
 // One line of `claude -p --output-format stream-json`: a text chunk, the end of a turn, or nothing.
@@ -1018,4 +1059,5 @@ function linePath(hist, key, now, w, h) {
   return pts.map((r, i) => `${i ? 'L' : 'M'}${n(Math.max(0, (r.t - (now - WEEK)) / WEEK * w))} ${n(h - r[key] / 100 * h)}`).join('');
 }
 
-module.exports.logic = { addReading, linePath, usageBars, parseStream, weatherDesc, parseWeather, parseSection, newestDated, fillPath, parseTargets, parseRail, clean, ticked, fillTemplate, addLine, removeLine, layout };
+module.exports.View = DashboardView;
+module.exports.logic = { chatArgs, claudeBin, addReading, linePath, usageBars, parseStream, weatherDesc, parseWeather, parseSection, newestDated, fillPath, parseTargets, parseRail, clean, ticked, fillTemplate, addLine, removeLine, layout };

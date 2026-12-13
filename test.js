@@ -2,8 +2,11 @@ const test = require('node:test');
 const assert = require('node:assert');
 const Module = require('node:module');
 const load = Module._load;
+const notices = [];
+let fakeSpawn;
 Module._load = function (id, ...rest) {
-  if (id === 'obsidian') return { Plugin: class {}, PluginSettingTab: class {}, Setting: class {}, ItemView: class {}, Modal: class {}, Notice: class {}, Platform: {}, setIcon() {}, debounce: (f) => f };
+  if (id === 'child_process') return { spawn: (...a) => fakeSpawn(...a) };
+  if (id === 'obsidian') return { Plugin: class {}, PluginSettingTab: class {}, Setting: class {}, ItemView: class {}, Modal: class {}, Notice: class { constructor(m) { notices.push(m); } }, Platform: { isDesktopApp: true }, setIcon(el) { el.text = ''; }, debounce: (f) => f };
   return load.call(this, id, ...rest);
 };
 const { logic: L } = require('./main.js');
@@ -154,4 +157,72 @@ test('parseRail reads folder|icon lines, with a plain folder icon by default', (
   assert.deepStrictEqual(L.parseRail('inbox|inbox\n\n raw/Uni | graduation-cap \nwiki/projects\nx|', 8), [
     { target: 'inbox', icon: 'inbox' }, { target: 'raw/Uni', icon: 'graduation-cap' }, { target: 'wiki/projects', icon: 'folder' }, { target: 'x', icon: 'folder' }]);
   assert.strictEqual(L.parseRail('a\nb\nc', 2).length, 2);
+});
+
+test('the chat runs restricted, cannot edit .obsidian, and passes the message last', () => {
+  const a = L.chatArgs('- say ok', null, '.cfg');
+  assert.deepStrictEqual(a.slice(-2), ['--', '- say ok']);
+  for (const flag of ['--restricted', '--strict-mcp-config']) assert.ok(a.includes(flag), flag);
+  assert.strictEqual(a[a.indexOf('--disallowedTools') + 1], 'Edit(.cfg/**)');
+  assert.match(a[a.indexOf('--append-system-prompt') + 1], /CLAUDE\.md/);
+  assert.ok(!a.includes('--resume'));
+  assert.strictEqual(L.chatArgs('q', 's1')[L.chatArgs('q', 's1').indexOf('--resume') + 1], 's1');
+});
+test('lines can be added and removed in notes with Windows line endings', () => {
+  assert.strictEqual(L.removeLine('## What happened\r\n- Done: A\r\n', '- Done: A', 'd'), '## What happened\r\n');
+  assert.strictEqual(L.addLine('## What happened\r\n- x\r\n\r\n## R\r\n', '- y', 'd'), '## What happened\r\n- x\r\n- y\r\n\r\n## R\r\n');
+  assert.strictEqual(L.addLine('# x\r\n', '- y', 'd'), '# x\r\n\r\n## What happened\r\n- y\r\n');
+});
+test('writing finds the log heading the same way reading does', () => {
+  assert.strictEqual(L.addLine('### what happened\n- x\n', '- y', 'd'), '### what happened\n- x\n- y\n');
+  assert.strictEqual(L.addLine('## What happened\n- x\n# Next\ntext\n', '- y', 'd'), '## What happened\n- x\n- y\n# Next\ntext\n');
+  const fenced = '## What happened\n```sh\n# comment\n```\n## R\n';
+  assert.strictEqual(L.addLine(fenced, '- y', 'd'), '## What happened\n```sh\n# comment\n```\n- y\n## R\n');
+});
+test('reports which items are already done in the note', () => {
+  const done = new Set();
+  assert.deepStrictEqual(L.parseSection('## Today\n- [x] A\n- [ ] B\n- [X] **C**\n- D', 'Today', done), ['A', 'B', 'C', 'D']);
+  assert.deepStrictEqual([...done], ['A', 'C']);
+});
+test('the log template is found without ".md"', async () => {
+  let made;
+  const files = { 'Templates/Log.md': '# mine {{date}}\n## What happened\n- \n' };
+  const view = { s: { logPath: 'Log.md', logTemplate: 'Templates/Log', logHeading: 'What happened' }, refresh() {}, app: {
+    metadataCache: { getFirstLinkpathDest: (l) => (files[l + '.md'] ? { path: l + '.md' } : null) },
+    vault: { getAbstractFileByPath: (p) => (files[p] ? p : null), cachedRead: async (p) => files[p], create: async (p, t) => { made = t; return p; }, process: async () => {} } } };
+  await require('./main.js').View.prototype.editRecap.call(view, (md) => md);
+  assert.match(made, /^# mine \d{4}-/);
+});
+test('Check now says when no reading came back, and reads output as UTF-8', () => {
+  const { EventEmitter } = require('node:events');
+  let proc, encoding;
+  fakeSpawn = () => { proc = new EventEmitter(); proc.stdout = new EventEmitter(); proc.stdout.setEncoding = (e) => { encoding = e; }; return proc; };
+  const view = { s: { claudePath: process.execPath }, app: { vault: { adapter: {} } }, setUsage() {} };
+  notices.length = 0;
+  require('./main.js').View.prototype.checkUsage.call(view);
+  proc.stdout.emit('data', JSON.stringify({ type: 'result', is_error: true, result: 'Not logged in' }) + '\n');
+  proc.emit('close', 1);
+  assert.match(notices.at(-1), /Could not read Claude usage.*Not logged in/);
+  assert.strictEqual(encoding, 'utf8');
+  assert.strictEqual(view.checking, false);
+  require('./main.js').View.prototype.checkUsage.call(view);
+  proc.emit('error', new Error('boom'));
+  assert.strictEqual(view.checking, false, 'a failed launch frees the button');
+});
+test('finds claude.exe in the home folder on Windows', () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'vd-'));
+  fs.mkdirSync(dir + '/.local/bin', { recursive: true });
+  fs.writeFileSync(dir + '/.local/bin/claude.exe', '');
+  const old = process.env.HOME;
+  process.env.HOME = dir;
+  try { assert.strictEqual(L.claudeBin(''), dir + '/.local/bin/claude.exe'); }
+  finally { process.env.HOME = old; fs.rmSync(dir, { recursive: true }); }
+});
+
+test('a button with an icon and text keeps its text', () => {
+  const parent = { createEl: (tag, o) => ({ text: o.text, appendText(t) { this.text += t; }, addEventListener() {} }) };
+  const button = require('./main.js').View.prototype.button;
+  assert.strictEqual(button(parent, ' Ask Claude', 'l', () => {}, 'sparkles').text, ' Ask Claude');
+  assert.strictEqual(button(parent, '', 'l', () => {}, 'folder').text, '');
 });
