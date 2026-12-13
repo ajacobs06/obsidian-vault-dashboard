@@ -46,7 +46,7 @@ Open Settings, **Vault Dashboard**. Nothing personal is built in, so out of the 
 | Where ticks are logged | Note that gets `- Done: ...` lines. Created if missing | `Dashboard log/{{date}}.md` |
 | Log heading | Heading inside the log note those lines go under | `What happened` |
 | Log template | Optional note to copy when a new log is created. `{{date}}` and `{{title}}` are filled | `Templates/Log` |
-| Folder buttons | One folder per line, down the left edge. Empty uses your first top-level folders | `Projects` |
+| Folder buttons | One per line as `folder\|icon`, down the left edge (up to 8). The icon is optional and can be any [Lucide](https://lucide.dev/icons) name. Empty uses your first top-level folders | `Work\|briefcase` |
 | Buttons around the sphere | `Label\|note or folder`, up to 6. Empty uses your top-level folders | `Home\|Home` |
 | New notes go in | Folder for `+ Note` | `Inbox` |
 | Hide folders | Left out of the sphere and the recent list | `Templates` |

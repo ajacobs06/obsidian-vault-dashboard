@@ -49,6 +49,14 @@ function newestDated(paths) {
 
 const fillPath = (pattern, date) => pattern.replace(/\{\{date\}\}/g, date);
 
+// Lines of "folder|icon-name" for the left-hand buttons; the icon is optional.
+function parseRail(text, max) {
+  return String(text || '').split('\n').map((l) => l.trim()).filter(Boolean).slice(0, max).map((l) => {
+    const [target, icon] = l.split('|').map((x) => x.trim());
+    return { target, icon: icon || 'folder' };
+  });
+}
+
 // Lines of "Label|target" or just "target", capped at max.
 function parseTargets(text, max) {
   return String(text || '').split('\n').map((l) => l.trim()).filter(Boolean).slice(0, max).map((l) => {
@@ -173,8 +181,11 @@ class DashboardView extends ItemView {
     this.button(side, '', 'Switch light or dark', () => this.run('theme:toggle-light-dark'), 'sun-moon');
 
     const rail = wrap.createDiv('vd-rail');
-    const railList = this.s.rail.trim() ? parseTargets(this.s.rail, 8) : this.autoFolders(5);
-    for (const { target } of railList) this.button(rail, '', 'Show ' + target, () => this.reveal(target), 'folder');
+    const railList = this.s.rail.trim() ? parseRail(this.s.rail, 8) : this.autoFolders(5);
+    for (const { target, icon = 'folder' } of railList) {
+      const b = this.button(rail, '', 'Show ' + target, () => this.reveal(target), icon);
+      if (!b.querySelector('svg')) setIcon(b, 'folder'); // a mistyped icon name draws nothing
+    }
 
     this.left = wrap.createDiv('vd-left');
     this.mid = wrap.createDiv('vd-mid');
@@ -871,7 +882,7 @@ class SettingsTab extends PluginSettingTab {
     text(el, 'Log template (optional)', 'Path of a note to copy when creating a new log. {{date}} and {{title}} are filled in.', 'logTemplate');
 
     new Setting(el).setName('Shortcuts').setHeading();
-    text(el, 'Folder buttons', 'One folder path per line, shown down the left edge. Empty uses your first top-level folders.', 'rail', 'Projects\nArchive', true);
+    text(el, 'Folder buttons', 'One per line as folder|icon-name, shown down the left edge (up to 8). The icon is optional: use any name from lucide.dev/icons, such as inbox, briefcase or graduation-cap. Empty uses your first top-level folders.', 'rail', 'Inbox|inbox\nWork|briefcase', true);
     text(el, 'Buttons around the sphere', 'One per line as Label|note or folder (up to 6). Empty uses your top-level folders.', 'hubs', 'Home|Home\nWork|Work/Index', true);
     text(el, 'New notes go in', 'Folder for the + Note button. Empty means the vault root.', 'newNoteFolder', 'Inbox');
     text(el, 'Hide folders', 'One per line. Hidden from the sphere and the recent list.', 'hideFolders', 'Templates\nArchive', true);
@@ -923,12 +934,15 @@ class DashboardPlugin extends Plugin {
     this.rebuild();
   }
 
-  rebuild = debounce(async () => {
-    const open = this.app.workspace.getLeavesOfType(VIEW);
-    if (!open.length) return;
-    open.forEach((l) => l.detach());
-    await this.show();
-  }, 600, true);
+  rebuild = debounce(() => this.redraw(), 600, true);
+
+  // Redraw in the tab it is already in: Settings is a separate window, where a new tab cannot be opened.
+  async redraw() {
+    for (const leaf of this.app.workspace.getLeavesOfType(VIEW)) {
+      await leaf.setViewState({ type: 'empty' });
+      await leaf.setViewState({ type: VIEW });
+    }
+  }
 
   // One dashboard only: reuse a restored tab, close any extras.
   async show() {
@@ -1004,4 +1018,4 @@ function linePath(hist, key, now, w, h) {
   return pts.map((r, i) => `${i ? 'L' : 'M'}${n(Math.max(0, (r.t - (now - WEEK)) / WEEK * w))} ${n(h - r[key] / 100 * h)}`).join('');
 }
 
-module.exports.logic = { addReading, linePath, usageBars, parseStream, weatherDesc, parseWeather, parseSection, newestDated, fillPath, parseTargets, clean, ticked, fillTemplate, addLine, removeLine, layout };
+module.exports.logic = { addReading, linePath, usageBars, parseStream, weatherDesc, parseWeather, parseSection, newestDated, fillPath, parseTargets, parseRail, clean, ticked, fillTemplate, addLine, removeLine, layout };

@@ -1,6 +1,6 @@
 {
   "name": "obsidian-vault-dashboard",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Opening dashboard for Obsidian",
   "scripts": {
     "test": "node --test"

@@ -140,3 +140,18 @@ test('linePath scales readings to the box and skips missing values', () => {
   assert.strictEqual(L.linePath(h, 's', now, 200, 100), 'M200 50');
   assert.strictEqual(L.linePath([], 'f', now, 200, 100), '');
 });
+
+// Settings open in their own window, where a new tab cannot be made, so a redraw must reuse the leaf.
+test('redraw refreshes open dashboards in place, without closing or creating tabs', async () => {
+  const calls = [];
+  const leaf = { setViewState: async (s) => calls.push(s.type), detach: () => calls.push('detach') };
+  const plugin = { app: { workspace: { getLeavesOfType: () => [leaf], getLeaf: () => calls.push('getLeaf') } } };
+  await require('./main.js').prototype.redraw.call(plugin);
+  assert.deepStrictEqual(calls, ['empty', 'vault-dashboard']);
+});
+
+test('parseRail reads folder|icon lines, with a plain folder icon by default', () => {
+  assert.deepStrictEqual(L.parseRail('inbox|inbox\n\n raw/Uni | graduation-cap \nwiki/projects\nx|', 8), [
+    { target: 'inbox', icon: 'inbox' }, { target: 'raw/Uni', icon: 'graduation-cap' }, { target: 'wiki/projects', icon: 'folder' }, { target: 'x', icon: 'folder' }]);
+  assert.strictEqual(L.parseRail('a\nb\nc', 2).length, 2);
+});

@@ -1,7 +1,7 @@
 {
   "id": "vault-dashboard",
   "name": "Vault Dashboard",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "minAppVersion": "1.8.0",
   "description": "An opening dashboard: today's actions, your vault as a neural sphere, folder shortcuts, weather and optional Claude Code chat.",
   "author": "ajacobs06",
