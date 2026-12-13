@@ -1,0 +1,142 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const Module = require('node:module');
+const load = Module._load;
+Module._load = function (id, ...rest) {
+  if (id === 'obsidian') return { Plugin: class {}, PluginSettingTab: class {}, Setting: class {}, ItemView: class {}, Modal: class {}, Notice: class {}, Platform: {}, setIcon() {}, debounce: (f) => f };
+  return load.call(this, id, ...rest);
+};
+const { logic: L } = require('./main.js');
+
+const LOG = '---\nstatus: stub\nsummary: ""\ncreated: {{date}}\nupdated: {{date}}\n---\nUp: [[Home]]\n\n# {{title}}\n\n## What happened\n- \n\n## Related\n- [[Vault conventions]]\n';
+
+test('parses numbered and bold-grouped lists', () => {
+  const md = '## Do today\n\n**Checks**\n1. A\n\n**Homelab**\n- B\n## Worth knowing\n- C';
+  assert.deepStrictEqual(L.parseSection(md, 'Do today'), ['A', 'B']);
+  assert.deepStrictEqual(L.parseSection(md, 'Nope'), []);
+});
+test('picks the newest dated note', () => {
+  const got = L.newestDated(['x/Briefing 2026-12-09.md', 'x/2026-12-11 plan.md', 'x/other.md']);
+  assert.deepStrictEqual(got, { path: 'x/2026-12-11 plan.md', date: '2026-12-11' });
+  assert.strictEqual(L.newestDated([]), null);
+});
+test('headings can be any level and end at the next heading of the same or higher level', () => {
+  const md = '# Today\n- a\n### Sub\n- b\n# Next\n- c';
+  assert.deepStrictEqual(L.parseSection(md, 'today'), ['a', 'b']);
+  assert.deepStrictEqual(L.parseSection(md, 'Sub'), ['b']);
+});
+test('checkbox markers are stripped from items', () => {
+  assert.deepStrictEqual(L.parseSection('## Today\n- [ ] A\n- [x] B\n* [X] C\n1. D', 'Today'), ['A', 'B', 'C', 'D']);
+});
+test('fillPath puts the date into a path pattern', () => {
+  assert.strictEqual(L.fillPath('Daily/{{date}}.md', '2026-12-11'), 'Daily/2026-12-11.md');
+});
+test('parseTargets reads Label|target lines and skips blanks', () => {
+  assert.deepStrictEqual(L.parseTargets('Projects|Projects hub\n\n  inbox  \nCareer|Career/Index.md', 6), [
+    { label: 'Projects', target: 'Projects hub' }, { label: 'inbox', target: 'inbox' }, { label: 'Career', target: 'Career/Index.md' }]);
+  assert.strictEqual(L.parseTargets('a\nb\nc', 2).length, 2);
+  assert.deepStrictEqual(L.parseTargets('x/Plan.md', 6), [{ label: 'Plan', target: 'x/Plan.md' }]);
+});
+test('neutralises markup', () => {
+  const s = L.clean('# see ![[x]] <img src=y>\nnow');
+  assert.doesNotMatch(s, /[[\]<>\n]/);
+  assert.doesNotMatch(s, /^#/);
+});
+test('fills template', () => {
+  const s = L.fillTemplate(LOG, '2026-12-11');
+  assert.doesNotMatch(s, /\{\{/);
+  assert.match(s, /# 2026-12-11/);
+});
+test('add replaces the empty bullet', () => {
+  const s = L.addLine(L.fillTemplate(LOG, '2026-12-10'), '- Done: A', '2026-12-11');
+  assert.ok(s.split('\n').includes('- Done: A'));
+  assert.ok(!s.split('\n').includes('- '));
+    assert.match(s, /updated: 2026-12-11/);
+  assert.strictEqual(L.addLine(s, '- Done: A', '2026-12-11'), s);
+});
+test('add appends after existing lines', () => {
+  const s = L.addLine('## What happened\n- one\n\n## Chats\n- c\n', '- two', 'd');
+  assert.strictEqual(s, '## What happened\n- one\n- two\n\n## Chats\n- c\n');
+});
+test('add creates a missing section at the end', () => {
+  const s = L.addLine('# x\n\n## Related\n- r\n', '- Done: A', 'd');
+  assert.match(s, /## Related\n- r\n\n## What happened\n- Done: A\n$/);
+});
+test('add uses the heading it is given', () => {
+  assert.strictEqual(L.addLine('## Log\n- one\n', '- two', 'd', 'Log'), '## Log\n- one\n- two\n');
+});
+test('remove deletes only the exact line', () => {
+  const s = L.removeLine('## What happened\n- Done: A\n- Done: AB\n', '- Done: A', 'd');
+  assert.strictEqual(s, '## What happened\n- Done: AB\n');
+});
+test('layout fills a sphere', () => {
+  const edges = Array.from({ length: 399 }, (_, i) => [i, i + 1]);
+  const a = L.layout(400, edges);
+  assert.deepStrictEqual(a, L.layout(400, edges));
+  assert.strictEqual(a.length, 400);
+  assert.ok(a.every((p) => Math.hypot(...p) <= 1.000001));
+  assert.ok(a.filter((p) => Math.hypot(...p) < 0.5).length >= 40);
+  assert.deepStrictEqual(L.layout(0, []), []);
+  assert.strictEqual(L.layout(1, []).length, 1);
+});
+test('strips comments, tags and code marks', () => {
+  assert.strictEqual(L.clean('a %% b #tag `wiki/x.md` [[#H]]'), 'a b tag wiki/x.md H');
+});
+test('knows where an item was ticked', () => {
+  assert.strictEqual(L.ticked('- Done: A', '- Done: A\n', ''), 'today');
+  assert.strictEqual(L.ticked('- Done: A', '', 'x\r\n- Done: A\r\n'), 'earlier');
+  assert.strictEqual(L.ticked('- Done: A', '', '- Done: AB'), null);
+});
+
+test('parseWeather turns an Open-Meteo reply into a short summary', () => {
+  const r = { current: { temperature_2m: 11.6, weather_code: 61 }, daily: { temperature_2m_max: [13.2], temperature_2m_min: [7.4] } };
+  assert.deepStrictEqual(L.parseWeather(r), { temp: 12, hi: 13, lo: 7, desc: 'Rain' });
+});
+test('parseWeather survives a bad reply', () => {
+  assert.strictEqual(L.parseWeather({}), null);
+  assert.strictEqual(L.parseWeather(null), null);
+});
+test('weatherDesc covers unknown codes', () => {
+  assert.strictEqual(L.weatherDesc(0), 'Clear');
+  assert.strictEqual(L.weatherDesc(999), 'Unsettled');
+});
+
+test('parseStream pulls text deltas, ignores thinking, and reads the final session id', () => {
+  const ev = (delta) => JSON.stringify({ type: 'stream_event', event: { type: 'content_block_delta', index: 1, delta } });
+  assert.deepStrictEqual(L.parseStream(ev({ type: 'text_delta', text: 'Hi' })), { text: 'Hi' });
+  assert.strictEqual(L.parseStream(ev({ type: 'thinking_delta', thinking: 'x' })), null);
+  assert.deepStrictEqual(L.parseStream(JSON.stringify({ type: 'result', session_id: 's1', is_error: false })), { done: true, session: 's1', error: false });
+  assert.deepStrictEqual(L.parseStream(JSON.stringify({ type: 'result', session_id: 's2', is_error: true, result: 'Not logged in' })), { done: true, session: 's2', error: 'Not logged in' });
+});
+test('parseStream survives junk lines', () => {
+  assert.strictEqual(L.parseStream('not json'), null);
+  assert.strictEqual(L.parseStream(''), null);
+  assert.strictEqual(L.parseStream('{"type":"system"}'), null);
+});
+
+test('parseStream reads plan usage from a rate limit event', () => {
+  const line = JSON.stringify({ type: 'rate_limit_event', rate_limit_info: { unifiedWindows: { five_hour: { utilization: 0.07, resetsAt: 1000 }, seven_day: { utilization: 0.05, resetsAt: 9000 } } } });
+  assert.deepStrictEqual(L.parseStream(line), { usage: { five_hour: { u: 0.07, resetsAt: 1000 }, seven_day: { u: 0.05, resetsAt: 9000 } } });
+  assert.strictEqual(L.parseStream('{"type":"rate_limit_event","rate_limit_info":{}}'), null);
+});
+test('usageBars gives whole percents and treats a past reset as empty', () => {
+  const u = { five_hour: { u: 0.074, resetsAt: 1000 }, seven_day: { u: 0.5, resetsAt: 50 } };
+  assert.deepStrictEqual(L.usageBars(u, 100), [{ label: '5 hours', pct: 7, resetsAt: 1000 }, { label: '7 days', pct: 0, resetsAt: null }]);
+  assert.deepStrictEqual(L.usageBars(null, 100), []);
+});
+
+test('addReading appends, replaces a reading under a minute old, and drops anything over 7 days', () => {
+  const D = 86400000, now = 10 * D;
+  const old = { t: now - 8 * D, f: 1, s: 1 }, a = { t: now - 120000, f: 5, s: 2 };
+  assert.deepStrictEqual(L.addReading([old, a], { five_hour: { u: 0.07 }, seven_day: { u: 0.03 } }, now), [a, { t: now, f: 7, s: 3 }]);
+  const b = { t: now - 30000, f: 5, s: 2 };
+  assert.deepStrictEqual(L.addReading([b], { five_hour: { u: 0.08 }, seven_day: { u: 0.03 } }, now), [{ t: now, f: 8, s: 3 }]);
+  assert.deepStrictEqual(L.addReading(undefined, { five_hour: { u: 0.5 } }, now), [{ t: now, f: 50, s: null }]);
+});
+test('linePath scales readings to the box and skips missing values', () => {
+  const D = 86400000, now = 7 * D;
+  const h = [{ t: 0, f: 0, s: null }, { t: now, f: 100, s: 50 }];
+  assert.strictEqual(L.linePath(h, 'f', now, 200, 100), 'M0 100L200 0');
+  assert.strictEqual(L.linePath(h, 's', now, 200, 100), 'M200 50');
+  assert.strictEqual(L.linePath([], 'f', now, 200, 100), '');
+});

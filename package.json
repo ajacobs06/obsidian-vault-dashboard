@@ -1,0 +1,10 @@
+{
+  "name": "obsidian-vault-dashboard",
+  "version": "0.1.0",
+  "description": "Opening dashboard for Obsidian",
+  "scripts": {
+    "test": "node --test"
+  },
+  "license": "MIT",
+  "private": true
+}

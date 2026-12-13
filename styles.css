@@ -1,0 +1,78 @@
+/* Obsidian's own theme variables, so it follows light, dark and the chosen accent colour. */
+.vd { --vd-bg: radial-gradient(circle at 50% 45%, color-mix(in srgb, var(--vd-base, var(--interactive-accent)) 10%, transparent), transparent 70%), var(--background-primary); --vd-fg: var(--text-normal); --vd-mut: var(--text-muted); --vd-ac: var(--text-accent); --vd-ac2: var(--text-accent-hover); --vd-pan: color-mix(in srgb, var(--background-secondary) 85%, transparent); --vd-line: var(--background-modifier-border); --vd-planet: var(--background-secondary); --vd-star: var(--text-muted); }
+
+.workspace-leaf-content[data-type="vault-dashboard"] .view-content.vd { position: relative; padding: 0; overflow: hidden; background: var(--vd-bg); color: var(--vd-fg); }
+.vd-bg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.vd-scroll { position: absolute; inset: 0; overflow-y: auto; container-type: inline-size; }
+.vd-wrap { display: grid; grid-template: "head head head head" auto "rail left mid right" 1fr "rail dock dock dock" auto / 48px 250px 1fr 250px; gap: 14px; padding: 16px; height: 100%; min-height: 560px; box-sizing: border-box; }
+
+/* LiveSync paints its status in the top right corner of every tab; leave room for it above the clock only. */
+.vd-head { grid-area: head; display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
+.vd-head h1 { margin: 0; font-size: 30px; font-weight: 600; color: var(--vd-fg); }
+.vd-head h1 b { color: var(--vd-ac); }
+.vd-head small { color: var(--vd-mut); text-transform: uppercase; }
+.vd-side { margin-top: 44px; display: flex; align-items: center; gap: 12px; }
+.vd-wx { display: flex; align-items: center; gap: 12px; }
+.vd-wx-t { font: 600 34px var(--font-monospace); color: var(--vd-ac); }
+.vd-wx-r { color: var(--vd-mut); font-size: 12px; }
+.vd-clock { font: 600 26px var(--font-monospace); }
+
+.vd button.vd-k { height: auto; min-height: 36px; padding: 8px 10px; background: var(--vd-pan); border: 1px solid var(--vd-line); border-radius: var(--radius-m); box-shadow: none; color: var(--vd-fg); cursor: pointer; }
+.vd button.vd-k:hover, .vd button.vd-k:focus-visible { border-color: var(--vd-ac); }
+
+.vd-rail { grid-area: rail; display: flex; flex-direction: column; gap: 8px; }
+.vd-left { grid-area: left; }
+.vd-right { grid-area: right; }
+.vd-left, .vd-right { display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 0; overflow-y: auto; font-size: 13px; }
+.vd section { flex: none; }
+.vd section { padding: 12px; background: var(--vd-pan); border: 1px solid var(--vd-line); border-radius: var(--radius-l); overflow-wrap: anywhere; }
+.vd section h2 { margin: 0 0 8px; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--vd-ac); }
+.vd section label, .vd section p { display: flex; gap: 8px; margin: 8px 0; line-height: 1.35; user-select: text; }
+.vd section input[type="checkbox"] { flex: none; border-color: var(--vd-ac); }
+.vd section input:checked + span { text-decoration: line-through; color: var(--vd-mut); }
+.vd button.vd-k.vd-link { display: block; width: 100%; min-height: 0; padding: 4px 0; background: none; border: 0; text-align: left; white-space: normal; }
+.vd button.vd-k.vd-link:hover, .vd button.vd-k.vd-link:focus-visible { color: var(--vd-ac); }
+
+.vd-mid { grid-area: mid; position: relative; min-height: 0; }
+.vd-mid canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: pan-y; }
+.vd button.vd-k.vd-orbit { position: absolute; transform: translate(-50%, -50%); border-radius: 20px; }
+.vd-dock { grid-area: dock; display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; }
+.vd button.vd-k.vd-search { flex: 0 1 320px; justify-content: flex-start; color: var(--vd-mut); }
+
+@container (max-width: 900px) {
+  .vd-wrap { display: flex; flex-direction: column; height: auto; }
+  .vd-left, .vd-right { overflow: visible; }
+  .vd-head { order: -3; }
+  .vd-left { order: -2; }
+  .vd-dock { order: -1; }
+  .vd-mid { flex: none; min-height: 340px; }
+  .vd-rail { order: 1; flex-direction: row; flex-wrap: wrap; }
+  .vd-head h1 { font-size: 22px; }
+  .vd-clock { font-size: 18px; }
+  .vd button.vd-k.vd-orbit { font-size: 11px; padding: 5px 8px; min-height: 28px; }
+}
+.is-mobile .vd-wrap { padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
+
+.vd-chat { position: absolute; inset: 6% 3% 4%; z-index: 5; display: flex; flex-direction: column; gap: 8px; padding: 12px; background: var(--vd-pan); border: 1px solid var(--vd-line); border-radius: var(--radius-l); backdrop-filter: blur(8px); }
+.vd-chat.vd-hide { display: none; }
+.vd-chat-log { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; user-select: text; }
+.vd-me { align-self: flex-end; max-width: 80%; padding: 6px 10px; border-radius: var(--radius-m); background: color-mix(in srgb, var(--vd-base, var(--interactive-accent)) 30%, transparent); white-space: pre-wrap; }
+.vd-ai { white-space: pre-wrap; }
+.vd-chat-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.vd-chat-row textarea { flex: 1 1 100%; resize: none; }
+.vd-bar { display: grid; grid-template-columns: 56px 1fr 34px; gap: 8px; align-items: center; font-size: 12px; margin-bottom: 6px; }
+.vd-track { height: 8px; border-radius: 4px; background: var(--vd-line); overflow: hidden; }
+.vd-fill { height: 100%; background: var(--vd-ac); border-radius: 4px; }
+.vd-pct { text-align: right; color: var(--vd-mut); }
+.vd button.vd-k.vd-mini { min-height: 0; padding: 1px 8px; font-size: 11px; margin-left: 8px; }
+.vd-usage { flex: none; order: 5; }
+.vd-chart { width: 100%; height: auto; margin: 6px 0 2px; overflow: visible; }
+.vd-grid { stroke: var(--vd-line); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.vd-l5, .vd-l7 { fill: none; stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.vd-l5 { stroke: var(--vd-ac); }
+.vd-l7 { stroke: var(--vd-mut); }
+.vd-k5, .vd-k7 { margin-right: 8px; }
+.vd-k5::before, .vd-k7::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; background: var(--vd-ac); }
+.vd-k7::before { background: var(--vd-mut); }
+.vd-d5 { fill: var(--vd-ac); }
+.vd-d7 { fill: var(--vd-mut); }
